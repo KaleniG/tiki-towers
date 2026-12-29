@@ -18,8 +18,8 @@ keyboard or gamepad.
 
 ## What you need
 
-The game itself. It is not in the git repository; the zip version of this folder has it next
-to this README, as `tiki-towers.jar`. Either of these works:
+The game itself. It is not in the git repository; the zip version of this project has it as
+`tiki-towers.jar` in the folder `Game`. Either of these works:
 
 | File | SHA-256 |
 | --- | --- |
@@ -208,5 +208,5 @@ one, on NixOS.
   Inc. and RealNetworks, Inc. This project has nothing to do with them. Please don't upload the
   game here or ask for it in the issues.
 
-`./make-zip Tiki-Towers_J2ME_EN_v121.zip` packs this folder together with the game into a zip in
+`./make-zip Tiki-Towers_J2ME_EN_v121.zip` packs this project together with the game into a zip in
 `dist/`, for your own computers (needs `zip`).
