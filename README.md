@@ -1,6 +1,6 @@
-<img src="icon.png" width="96" align="right" alt="">
+<p align="center"><img src="icon.png" width="128" alt=""></p>
 
-# Tiki Towers
+<h1 align="center">Tiki Towers</h1>
 
 *Tiki Towers* is a game from 2008 by Republic of Fun and Mr. Goodliving: build towers out of
 bamboo, strong enough to carry five monkeys to the exit. This is about the version for mobile
