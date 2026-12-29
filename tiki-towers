@@ -1,0 +1,214 @@
+#!/usr/bin/env bash
+# Starts "Tiki Towers", a game for mobile phones from 2008, on a PC: in full screen or in a
+# small window, with keyboard or gamepad.
+# https://github.com/KaleniG/tiki-towers
+set -euo pipefail
+
+# ── where things are (all can be set from outside) ──────────────────────────
+data="${TIKITOWERS_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/tiki-towers}"
+case "$data" in /*) ;; *) data="$PWD/$data" ;; esac
+java="${JAVA:-java}"
+here="$(cd "$(dirname "$0")" && pwd)"
+me="$0"
+if [ -n "${TIKITOWERS_PACKAGED:-}" ]; then me="tiki-towers"; fi
+# freej2me_plus.jar and our own window. The Nix package brings them; otherwise `install`
+# puts them there.
+app="${TIKITOWERS_APP:-$data/app}"
+# Instruments for the music (.sf2). Java's own ones are simple.
+soundfont="${TIKITOWERS_SOUNDFONT:-}"
+
+game="$data/tiki-towers.jar"
+game_sha256="db8b08eea60af4006d357b41fb27807fa768eb58abba0da6b5c1d49ba962db60"
+zip_name="Tiki-Towers_J2ME_EN_v121.zip"
+# The zip has 168 versions, for as many phones. This is the only one that isn't a trial.
+in_zip="*(v1.2.1)(a27).jar"
+
+emulator_url="https://github.com/TASEmulators/freej2me-plus/releases/download/1.53/freej2me_plus-v1.53.zip"
+emulator_sha256="f2c647c3a62a55d904115fc7ec28103ed3bc3f438cac1de8d90e2cfd4c054f25"
+
+usage() {
+  cat <<'USAGE'
+Usage: tiki-towers [command]
+
+  choose             ask whether to start it in full screen or in a window (default)
+  play               start it in full screen
+  window [SIZE]      start it in a window; SIZE is 480x640 if you don't say
+  install [FILE]     set everything up; FILE is Tiki-Towers_J2ME_EN_v121.zip or the
+                     .jar file of the full version inside
+  menu               add the game to your app menu (not needed on NixOS)
+  status             show what is installed where
+
+Without FILE, the game is looked for next to this script, in the current folder and
+in your Downloads.
+USAGE
+}
+
+say() { printf '\033[1m%s\033[0m\n' "$*"; }
+
+die() {
+  echo "tiki-towers: $*" >&2
+  # Started from the app menu, nobody would see that.
+  if [ ! -t 2 ] && command -v notify-send >/dev/null; then
+    notify-send --app-name="Tiki Towers" --icon=tiki-towers "Tiki Towers" "$*" 2>/dev/null || true
+  fi
+  exit 1
+}
+
+need() {
+  local missing=() tool
+  for tool in "$@"; do command -v "$tool" >/dev/null || missing+=("$tool"); done
+  [ "${#missing[@]}" -eq 0 ] || die "please install: ${missing[*]}"
+}
+
+is_file() { [ "$(sha256sum "$1" | cut -d' ' -f1)" = "$2" ]; }
+
+find_game() { # [PATH GIVEN BY THE USER]
+  local dir f
+  if [ -n "${1:-}" ]; then
+    [ -f "$1" ] || die "no such file: $1"
+    printf '%s\n' "$1"
+    return
+  fi
+  for dir in "$here" "$PWD" "$HOME/Downloads"; do
+    for f in "$dir/tiki-towers.jar" "$dir/$zip_name"; do
+      if [ -f "$f" ] && [ ! "$f" -ef "$game" ]; then printf '%s\n' "$f"; return; fi
+    done
+  done
+  die "$zip_name not found. Run: $me install /path/to/$zip_name"
+}
+
+# The emulator, and our window for it. Only without Nix.
+make_app() {
+  if [ -f "$app/TikiTowers.class" ] && [ ! "$here/TikiTowers.java" -nt "$app/TikiTowers.class" ]; then return; fi
+  [ -z "${TIKITOWERS_APP:-}" ] || die "nothing found in $app"
+  need curl unzip "$java" javac
+  mkdir -p "$app"
+  if [ ! -f "$app/freej2me_plus.jar" ]; then
+    say "Downloading FreeJ2ME-Plus 1.53 (2 MB)"
+    curl --fail --silent --show-error --location --output "$app/emulator.zip" "$emulator_url"
+    is_file "$app/emulator.zip" "$emulator_sha256" || die "the download is damaged; please try again"
+    unzip -qo "$app/emulator.zip" freej2me_plus.jar -d "$app"
+  fi
+  javac -encoding UTF-8 -cp "$app/freej2me_plus.jar" -d "$app" "$here/TikiTowers.java"
+  cp "$here/icon.png" "$app/icon.png"
+}
+
+cmd_install() {
+  local file
+  need sha256sum
+  file="$(find_game "${1:-}")"
+  mkdir -p "$data"
+  if is_file "$file" "$game_sha256"; then
+    cp "$file" "$game.new"
+  else
+    need unzip
+    unzip -p "$file" "$in_zip" > "$game.new" 2>/dev/null || true
+    if ! is_file "$game.new" "$game_sha256"; then
+      # Another version of the game, perhaps
+      if unzip -l "$file" META-INF/MANIFEST.MF >/dev/null 2>&1; then
+        echo "Note: this is not the version this was made for; using it anyway." >&2
+        cp "$file" "$game.new"
+      else
+        die "Tiki Towers is not in $file"
+      fi
+    fi
+  fi
+  chmod u+w "$game.new"
+  mv "$game.new" "$game"
+  make_app
+  say "Done. Start it with: $me"
+  if [ -z "${TIKITOWERS_PACKAGED:-}" ]; then echo "To add it to your app menu: $me menu"; fi
+}
+
+find_soundfont() {
+  local f
+  if [ -n "$soundfont" ]; then printf '%s\n' "$soundfont"; return; fi
+  for f in /usr/share/sounds/sf2/*.sf2 /usr/share/soundfonts/*.sf2; do
+    if [ -f "$f" ]; then printf '%s\n' "$f"; return; fi
+  done
+}
+
+start() { # full|SIZE
+  local instruments
+  [ -f "$game" ] || die "The game is not installed yet. In a terminal, run: $me install /path/to/$zip_name"
+  command -v "$java" >/dev/null || die "please install Java"
+  [ -f "$app/TikiTowers.class" ] || die "something is missing. In a terminal, run: $me install /path/to/$zip_name"
+  # The emulator looks for them in this folder
+  mkdir -p "$data/freej2me_system/customMIDI"
+  rm -f "$data/freej2me_system/customMIDI/instruments.sf2"
+  instruments="$(find_soundfont)"
+  if [ -n "$instruments" ]; then ln -s "$instruments" "$data/freej2me_system/customMIDI/instruments.sf2"; fi
+  # It keeps progress in the folder it is started in
+  cd "$data"
+  exec "$java" -Dfile.encoding=ISO_8859_1 -Djava.util.prefs.userRoot="$data/freej2me_system" \
+    -cp "$app/freej2me_plus.jar:$app" TikiTowers "$game" "$1"
+}
+
+# What the app menu starts
+cmd_choose() {
+  local answer="" result=0
+  if command -v zenity >/dev/null; then
+    answer="$(zenity --question --title="Tiki Towers" --icon=tiki-towers \
+      --text="How do you want to play?" --ok-label="Full Screen" --cancel-label="Cancel" \
+      --extra-button="Small Window" 2>/dev/null)" || result=$?
+    if [ "$answer" = "Small Window" ]; then start 480x640; fi
+    if [ "$result" = 1 ]; then return; fi
+    # Anything else but 0: the question didn't work, so just start
+  fi
+  start full
+}
+
+cmd_menu() {
+  [ -z "${TIKITOWERS_PACKAGED:-}" ] || die "the package already added it to the app menu"
+  local share="${XDG_DATA_HOME:-$HOME/.local/share}"
+  [ -f "$here/icon.png" ] || die "icon.png should be next to this script"
+  mkdir -p "$share/applications" "$share/icons/hicolor/256x256/apps" "$data"
+  # A copy, so that the menu entry keeps working when the download is deleted.
+  if [ "$here" != "$(cd "$data" && pwd)" ]; then cp "$here/tiki-towers" "$here/icon.png" "$data/"; fi
+  cp "$here/icon.png" "$share/icons/hicolor/256x256/apps/tiki-towers.png"
+  cat > "$share/applications/tiki-towers.desktop" <<ENTRY
+[Desktop Entry]
+Type=Application
+Name=Tiki Towers
+Comment=Build bamboo towers for a horde of monkeys
+Exec="$data/tiki-towers" choose
+Icon=tiki-towers
+Categories=Game;
+StartupWMClass=TikiTowers
+Actions=full;window;
+
+[Desktop Action full]
+Name=Play in Full Screen
+Exec="$data/tiki-towers" play
+
+[Desktop Action window]
+Name=Play in a Small Window
+Exec="$data/tiki-towers" window
+ENTRY
+  if command -v update-desktop-database >/dev/null; then update-desktop-database -q "$share/applications" || true; fi
+  say "Added to your app menu."
+}
+
+cmd_status() {
+  local instruments
+  instruments="$(find_soundfont)"
+  echo "Game        : $(if [ -f "$game" ]; then echo "$game"; else echo 'not installed'; fi)"
+  echo "Progress    : $data/rms"
+  echo "Emulator    : $(if [ -f "$app/TikiTowers.class" ]; then echo "$app"; else echo 'not there yet'; fi)"
+  echo "Java        : $(command -v "$java" || echo 'not installed')"
+  echo "Instruments : ${instruments:-the ones of Java}"
+}
+
+case "${1:-choose}" in
+  choose) cmd_choose ;;
+  play) start full ;;
+  window)
+    [[ "${2:-480x640}" =~ ^[0-9]+x[0-9]+$ ]] || die "the size should look like 480x640"
+    start "${2:-480x640}"
+    ;;
+  install) cmd_install "${2:-}" ;;
+  menu) cmd_menu ;;
+  status) cmd_status ;;
+  -h | --help | help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac

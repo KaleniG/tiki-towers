@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Packs this folder together with the game into dist/tiki-towers.zip, for playing on another
+# computer of yours: ./make-zip Tiki-Towers_J2ME_EN_v121.zip
+set -euo pipefail
+
+name="Tiki-Towers_J2ME_EN_v121.zip"
+sha256="8b67b41e670dd2a9aeed0a4aa001bc184cedbdea59cc27ac01e2a1b688260778"
+# Of the 168 versions in there, the only one that isn't a trial
+in_zip="*(v1.2.1)(a27).jar"
+
+[ "$#" -eq 1 ] || { echo "Usage: ./make-zip $name" >&2; exit 2; }
+# Only that one file; nothing else ends up in there by accident.
+if [ "$(sha256sum "$1" | cut -d' ' -f1)" != "$sha256" ]; then
+  echo "make-zip: $1 is not the file this was made for" >&2
+  exit 1
+fi
+
+here="$(cd "$(dirname "$0")" && pwd)"
+folder="$here/dist/tiki-towers"
+mkdir -p "$folder/nix"
+unzip -p "$1" "$in_zip" > "$folder/tiki-towers.jar"
+
+cd "$here"
+cp README.md LICENSE tiki-towers TikiTowers.java icon.png package.nix flake.nix flake.lock make-zip "$folder/"
+cp nix/module.nix "$folder/nix/"
+# FS: leave out what an older zip still had
+(cd dist && zip -qr9 -FS tiki-towers.zip tiki-towers)
+echo "dist/tiki-towers.zip"
